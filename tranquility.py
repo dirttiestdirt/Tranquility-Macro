@@ -15,9 +15,7 @@ BG, PANEL, FG = '#11121a','#1c1e2a','#eeeefa'
 TOL = 40
 FPS = 120
 COOLDOWN = .045
-# Trigger this many milliseconds earlier to compensate for input latency.
 LEAD_MS = 75
-# Negative values move the hit point upward (earlier).
 OFFSET_PX = -15
 cfg = {'lanes':None,'targets':None,'picked_colors':{}}
 try:
@@ -143,33 +141,25 @@ def run(s):
 
                 candidates=extract_candidates(mask)
 
-                # Storm fallback: accept brightness/shade changes without
-                # changing the normal detector. This only runs when exact RGB
-                # matching finds no note in this lane.
+                # Mild storm compensation, only when normal matching fails.
+                # Keep the original RGB detector unchanged.
                 if not candidates:
                     rgb=crop.astype(np.float32)
                     ref=colors[i].astype(np.float32)
-
-                    # Normalize RGB intensity so lighter and darker shades of
-                    # the sampled color remain recognizable.
-                    sums=rgb.sum(axis=2,keepdims=True)
-                    ref_sum=max(float(ref.sum()),1.0)
-                    chroma=rgb/np.maximum(sums,1.0)
-                    ref_chroma=ref/ref_sum
+                    sums=rgb.sum(axis=2)
+                    chroma=rgb/np.maximum(sums[:,:,None],1.0)
+                    ref_chroma=ref/max(float(ref.sum()),1.0)
                     chroma_dist=np.sqrt(np.sum((chroma-ref_chroma)**2,axis=2))
-                    shade_mask=(chroma_dist<=0.24) & (sums[:,:,0]>=24)
+                    shade_mask=(chroma_dist<=0.15) & (sums>=45)
 
-                    # A second, wider hue path handles the storm's warm tint,
-                    # including much less saturated and dimmer outlines.
                     hsv=np.asarray(Image.fromarray(crop.astype(np.uint8)).convert('HSV'),dtype=np.uint8)
                     ref_hsv=np.asarray(Image.new('RGB',(1,1),tuple(int(v) for v in colors[i])).convert('HSV'),dtype=np.uint8)[0,0]
                     hue_delta=np.abs(hsv[:,:,0].astype(np.int16)-int(ref_hsv[0]))
                     hue_delta=np.minimum(hue_delta,256-hue_delta)
                     sat=hsv[:,:,1]
                     val=hsv[:,:,2]
-                    hue_mask=(hue_delta<=32) & (sat>=18) & (val>=28)
-                    storm_mask=shade_mask | hue_mask
-                    candidates=extract_candidates(storm_mask)
+                    hue_mask=(hue_delta<=18) & (sat>=35) & (val>=40)
+                    candidates=extract_candidates(shade_mask | hue_mask)
                 lane=[t for t in tracks[i] if stamp-t['time']<.18]
                 used=set()
                 for cy in sorted(candidates,reverse=True):
